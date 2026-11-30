@@ -354,8 +354,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard let screen = targetScreen() else { return }
         guard #available(macOS 12.0, *), screen.safeAreaInsets.top > 0 else {
             state.hasNotch = false
+            // A notched MacBook can still report no notch: mirroring to HDMI (or picking
+            // a 16:9 resolution) runs the panel "below the camera", blacking out the
+            // whole strip the notch lives in. Treated as a plain display, the tab hung
+            // under the menu bar as a black pill in the middle of the shared screen.
+            // There the hiding place is the top edge itself — flush against that black
+            // strip — so tuck the tab up there instead.
+            state.flushTop = model.notch != nil && Self.showsBuiltinPanel(screen)
+            if state.flushTop {
+                NSLog("[TokenUsageIsland] \(model.name) — notch blacked out (mirrored / scaled below camera), tab flush with top edge")
+            }
             return
         }
+        state.flushTop = false
 
         // A notch is present. Height is the safe-area inset; width is the gap between
         // the two menu-bar auxiliary areas.
@@ -372,6 +383,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             // Unknown model with a notch — estimate from screen width.
             state.notchWidth = min(200, max(160, screen.frame.width * 0.12))
             NSLog("[TokenUsageIsland] \(model.id) — notch \(Int(state.notchWidth))×\(Int(state.notchHeight)) (estimated)")
+        }
+    }
+
+    // Is this screen drawn on the built-in panel — the panel itself, or the master of a
+    // mirror set the built-in panel belongs to? (When mirroring, only one NSScreen
+    // exists for the whole set, and it can be the external display's.)
+    private static func showsBuiltinPanel(_ screen: NSScreen) -> Bool {
+        let key = NSDeviceDescriptionKey("NSScreenNumber")
+        guard let n = screen.deviceDescription[key] as? NSNumber else { return false }
+        let id = CGDirectDisplayID(n.uint32Value)
+        var count: UInt32 = 0
+        guard CGGetOnlineDisplayList(0, nil, &count) == .success, count > 0 else { return false }
+        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        guard CGGetOnlineDisplayList(count, &ids, &count) == .success else { return false }
+        return ids.prefix(Int(count)).contains { d in
+            CGDisplayIsBuiltin(d) != 0 && (d == id || CGDisplayMirrorsDisplay(d) == id)
         }
     }
 
@@ -407,7 +434,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // same notch verdict the view uses so tab and window always agree.
     func anchoredOrigin(for size: CGSize, on screen: NSScreen) -> NSPoint {
         let menuBarH = screen.frame.maxY - screen.visibleFrame.maxY
-        let topAnchor = state.hasNotch ? screen.frame.maxY : (screen.frame.maxY - menuBarH + 2)
+        let topAnchor = (state.hasNotch || state.flushTop) ? screen.frame.maxY : (screen.frame.maxY - menuBarH + 2)
         return NSPoint(x: screen.frame.midX - size.width / 2, y: topAnchor - size.height)
     }
 

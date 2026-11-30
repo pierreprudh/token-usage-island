@@ -49,6 +49,9 @@ final class IslandState: ObservableObject {
     @Published var hasNotch = false
     @Published var notchWidth: CGFloat = 185
     @Published var notchHeight: CGFloat = 32
+    // Notched MacBook whose notch strip is blacked out (mirroring / a below-camera
+    // resolution): no notch to hide in, so the tab sits flush on the top edge instead.
+    @Published var flushTop = false
     // QA only: force the lip/card open for screenshots (TUI_PREVIEW=1).
     @Published var forceReveal = false
     // Live window frame in screen coordinates, kept current by AppDelegate.reposition().
@@ -89,7 +92,9 @@ struct IslandView: View {
     // When revealed, grow to at least minRevealW so content fits on narrow notches;
     // on wide notches this is a no-op (max keeps the measured width).
     private var tabWidth: CGFloat { revealed ? max(restTabWidth, IslandSize.minRevealW) : restTabWidth }
-    private var baseTabHeight: CGFloat { state.hasNotch ? state.notchHeight : 20 }
+    // Flush-top: a thin sliver against the blacked-out notch strip, so at rest it reads
+    // as part of that black band rather than covering the shared screen.
+    private var baseTabHeight: CGFloat { state.hasNotch ? state.notchHeight : (state.flushTop ? 6 : 20) }
     private var tabHeight: CGFloat { baseTabHeight + (revealed ? IslandSize.lipHeight : 0) }
 
     var body: some View {
