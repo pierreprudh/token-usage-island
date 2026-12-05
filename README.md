@@ -47,8 +47,8 @@ screen without a notch (where it falls back to a floating card).
 - **Three tools, one place** — Claude, Codex, and OpenCode side by side.
 - **Reorderable** — drag any row to choose which tool the collapsed lip summarises.
 - **Native & lightweight** — SwiftUI + AppKit, a single borderless panel, zero dependencies.
-- **Private by design** — reads local files and your own Keychain token; the only network
-  call goes straight to Anthropic with your own credentials.
+- **Private by design** — reads local files and sends credentials directly to Anthropic
+  and OpenCode for their usage endpoints.
 - **On-demand** — no background polling; it fetches at launch, on expand, and when your
   coding tools write new data.
 - **Fluid** — Apple-style spring reveals, a glassy launch greeting, and live milestone pulses
@@ -60,7 +60,10 @@ screen without a notch (where it falls back to a floating card).
 |------|--------|--------|
 | **Claude** | Live `GET /api/oauth/usage` (OAuth token from the Keychain) | Session (5 h) % + Weekly %, with reset times — the same data as `/usage` |
 | **Codex** | `rate_limits` events in `~/.codex/sessions/**/*.jsonl` | Session (5 h) % + Weekly % of the plan allowance, plus a Reserve row while a session draws on Luna Reserve — as of your last Codex run |
-| **OpenCode** | `~/.local/share/opencode/opencode.db` (SQLite) | Spend + tokens this week — pay-as-you-go, so no plan cap |
+| **OpenCode** | [Go usage API](https://opencode.ai/docs/console/go/#usage) and `~/.local/share/opencode/opencode.db` (SQLite) | Go 5-hour, weekly, and monthly limits with reset times, plus spend and tokens this week |
+
+Go limits use the API key stored by OpenCode under `opencode-go`. You can also set
+`OPENCODE_API_KEY` to a key covered by your Go plan.
 
 ## Install
 

@@ -126,6 +126,11 @@ func resetDetail(_ date: Date?, now: Date = Date()) -> String {
 func clockDetail(_ date: Date, now: Date = Date()) -> String {
     let df = DateFormatter()
     df.locale = Locale.current
-    df.dateFormat = abs(date.timeIntervalSince(now)) < 24 * 3600 ? "HH:mm" : "EEE HH:mm"
+    let days = abs(date.timeIntervalSince(now)) / 86400
+    if days >= 7 {
+        df.setLocalizedDateFormatFromTemplate("MMMd HH:mm")
+    } else {
+        df.dateFormat = days < 1 ? "HH:mm" : "EEE HH:mm"
+    }
     return df.string(from: date)
 }
