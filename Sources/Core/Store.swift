@@ -205,16 +205,15 @@ final class UsageStore: ObservableObject {
         applyOrder()
     }
 
-    // Codex and OpenCode read local files — no network, no shared endpoint, nothing to
-    // be polite about. They used to queue behind Claude's 300 s gap, so a crossing that
+    // Codex and OpenCode history come from local files, and the Go fetcher has
+    // its own cache. They used to queue behind Claude's 300 s gap, so a crossing that
     // FSEvents saw instantly could sit unannounced for minutes: Codex hit 20% at
     // 17:50:34 and the pulse wasn't due until 17:55:08. Now they have their own fast
     // path and only Claude waits on the network gate.
     //
     // `lastUpdated` is deliberately left alone here: it labels the whole card, and
     // Claude's number is the headline, so a local read shouldn't claim the card is
-    // fresher than the last actual fetch. `loading` likewise stays off — there's no
-    // request in flight to spin for.
+    // fresher than the last full refresh. `loading` likewise stays off.
     func refreshLocalTools() {
         if let last = lastLocalAt {
             let elapsed = now().timeIntervalSince(last)

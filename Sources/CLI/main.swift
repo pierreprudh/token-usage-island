@@ -122,7 +122,8 @@ if args.contains("--help") || args.contains("-h") {
 
     NOTES
         Claude comes from the usage endpoint using the OAuth token Claude Code
-        already stores; Codex and OpenCode are read from local files. The 30 s
+        already stores. Codex and OpenCode history come from local files.
+        OpenCode Go limits come from its usage API. The 30 s
         floor on --watch exists because the Claude endpoint is shared with the
         CLI itself and rate-limits per account.
     """)
