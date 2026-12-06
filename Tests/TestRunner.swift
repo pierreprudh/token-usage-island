@@ -140,6 +140,7 @@ struct TestMain {
         await ThrottleTests.run()
         await CodexTests.run()
         await CodexBucketTests.run()
+        OpenCodeTests.run()
         await HoverTests.run()
         let code = runner.report()
         exit(code)

@@ -316,16 +316,98 @@ func findKey(_ key: String, in obj: Any) -> Any? {
     return nil
 }
 
-// MARK: - OpenCode (SQLite aggregate — pay-as-you-go, no plan limit)
+// MARK: - OpenCode (Go allowance and local spend)
 
 func _fetchOpenCode() async -> Tool {
     var tool = Tool(name: "OpenCode", logoKey: "opencode", accent: OPENCODE_ACCENT,
                     metrics: [], subtitle: "pay-as-you-go", failed: nil)
 
-    let db = Paths.opencodeDB
+    let goKey = openCodeGoKey()
+    async let goMetrics = OpenCodeGoUsage.shared.metrics(key: goKey)
+    let (spend, historyError) = openCodeSpend(db: Paths.opencodeDB)
+    if let metrics = await goMetrics {
+        tool.subtitle = "Go"
+        tool.metrics = metrics
+    } else if goKey != nil {
+        tool.subtitle = nil
+    }
+    if let spend { tool.metrics.append(spend) }
+    if goKey != nil && tool.subtitle == nil {
+        if tool.metrics.isEmpty {
+            tool.failed = "OpenCode Go usage unavailable."
+        } else {
+            tool.metrics.append(Metric(label: "Go usage", percent: nil, detail: "Unavailable"))
+        }
+    } else if tool.metrics.isEmpty {
+        tool.failed = historyError
+    }
+    return tool
+}
+
+private func openCodeGoKey() -> String? {
+    func apiKey(_ credential: [String: Any]?) -> String? {
+        guard credential?["type"] as? String == "api" else { return nil }
+        return nonemptyKey(credential?["key"] as? String)
+    }
+    func nonemptyKey(_ key: String?) -> String? {
+        guard let key = key?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty else { return nil }
+        return key
+    }
+    if let key = nonemptyKey(ProcessInfo.processInfo.environment["OPENCODE_API_KEY"]) { return key }
+    if let raw = sqliteOpenCodeGoCredential(dbPath: Paths.opencodeDB),
+       let credential = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
+       let key = apiKey(credential) {
+        return key
+    }
+    guard let data = FileManager.default.contents(atPath: Paths.opencodeAuth),
+          let auth = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+    return apiKey(auth["opencode-go"] as? [String: Any])
+}
+
+// Database change events can refresh several times per minute. Share the
+// in-flight request and cache the result briefly for the current Go key.
+private actor OpenCodeGoUsage {
+    static let shared = OpenCodeGoUsage()
+    private var reading: (key: String, expires: Date, task: Task<[Metric]?, Never>)?
+
+    func metrics(key: String?) async -> [Metric]? {
+        guard let key else {
+            reading = nil
+            return nil
+        }
+        if let reading, reading.key == key, reading.expires > Date() {
+            return await reading.task.value
+        }
+        let task = Task { await Self.fetch(key: key) }
+        reading = (key, Date().addingTimeInterval(60), task)
+        return await task.value
+    }
+
+    private static func fetch(key: String) async -> [Metric]? {
+        var request = URLRequest(url: URL(string: "https://opencode.ai/inference/go/v1/usage")!)
+        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 8
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        let metrics = openCodeGoMetrics(data)
+        return metrics.isEmpty ? nil : metrics
+    }
+}
+
+func openCodeGoMetrics(_ data: Data, now: Date = Date()) -> [Metric] {
+    guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let usage = json["usage"] as? [String: [String: Any]] else { return [] }
+    return [("rolling", "Session · 5h"), ("weekly", "Weekly"), ("monthly", "Monthly")].compactMap { key, label in
+        guard let meter = usage[key], let percent = meter["percent"] as? Double else { return nil }
+        return Metric(label: label, percent: min(100, max(0, percent)),
+                      detail: resetDetail(parseISO(meter["resetsAt"] as? String), now: now))
+    }
+}
+
+private func openCodeSpend(db: String) -> (Metric?, String?) {
     guard FileManager.default.fileExists(atPath: db) else {
-        tool.failed = "No OpenCode database."
-        return tool
+        return (nil, "No OpenCode database.")
     }
     let weekAgoMs = Int64((Date().timeIntervalSince1970 - 7 * 86400) * 1000)
     let query = """
@@ -337,16 +419,14 @@ func _fetchOpenCode() async -> Tool {
     FROM message WHERE time_created > ?;
     """
     guard let row = sqliteFirstRow(dbPath: db, sql: query, params: [weekAgoMs]) else {
-        tool.failed = "Query failed."
-        return tool
+        return (nil, "Query failed.")
     }
     // Both columns are NULL when no messages fall in the window — that's zero spend,
     // not a failure.
     let cost = row.first.flatMap { $0 } ?? 0
     let toks = row.count > 1 ? (row[1] ?? 0) : 0
-    tool.metrics.append(Metric(label: "This week", percent: nil,
-                               detail: String(format: "$%.2f · %@ tok", cost, humanTokens(toks))))
-    return tool
+    return (Metric(label: "This week", percent: nil,
+                   detail: String(format: "$%.2f · %@ tok", cost, humanTokens(toks))), nil)
 }
 
 // MARK: - Live fetcher

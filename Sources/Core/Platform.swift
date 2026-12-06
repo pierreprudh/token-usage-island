@@ -23,7 +23,13 @@ enum Paths {
     }
 
     static var codexSessions: String { env("TUI_CODEX_SESSIONS", default: "~/.codex/sessions") }
-    static var opencodeDB: String { env("TUI_OPENCODE_DB", default: "~/.local/share/opencode/opencode.db") }
+    static var opencodeDB: String {
+        let data = env("XDG_DATA_HOME", default: "~/.local/share")
+        return env("TUI_OPENCODE_DB", default: "\(data)/opencode/opencode.db")
+    }
+    static var opencodeAuth: String {
+        URL(fileURLWithPath: opencodeDB).deletingLastPathComponent().appendingPathComponent("auth.json").path
+    }
     static var claudeCredentialsFile: String {
         env("TUI_CLAUDE_CREDENTIALS", default: "~/.claude/.credentials.json")
     }
@@ -140,6 +146,26 @@ struct DefaultCredentials: CredentialSource {
 // SQLITE_OPEN_READONLY matters here: OpenCode's database is in WAL mode (there's a
 // -shm alongside it) and is often open in another process while we read.
 func sqliteFirstRow(dbPath: String, sql: String, params: [Int64] = []) -> [Double?]? {
+    sqliteRead(dbPath: dbPath, sql: sql, params: params) { stmt in
+        (0..<Int(sqlite3_column_count(stmt))).map { i in
+            let col = Int32(i)
+            return sqlite3_column_type(stmt, col) == SQLITE_NULL ? nil : sqlite3_column_double(stmt, col)
+        }
+    }
+}
+
+func sqliteOpenCodeGoCredential(dbPath: String) -> String? {
+    let sql = """
+        SELECT value FROM credential WHERE integration_id = 'opencode-go' AND active = 1
+        ORDER BY time_updated DESC LIMIT 1
+        """
+    return sqliteRead(dbPath: dbPath, sql: sql) { stmt in
+        sqlite3_column_text(stmt, 0).map { String(cString: $0) }
+    } ?? nil
+}
+
+private func sqliteRead<T>(dbPath: String, sql: String, params: [Int64] = [],
+                           row: (OpaquePointer?) -> T) -> T? {
     var db: OpaquePointer?
     guard sqlite3_open_v2(dbPath, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
         sqlite3_close(db)
@@ -155,8 +181,5 @@ func sqliteFirstRow(dbPath: String, sql: String, params: [Int64] = []) -> [Doubl
         sqlite3_bind_int64(stmt, Int32(i + 1), v)
     }
     guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
-    return (0..<Int(sqlite3_column_count(stmt))).map { i in
-        let col = Int32(i)
-        return sqlite3_column_type(stmt, col) == SQLITE_NULL ? nil : sqlite3_column_double(stmt, col)
-    }
+    return row(stmt)
 }
