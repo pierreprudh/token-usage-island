@@ -11,3 +11,6 @@ err.log
 
 # macOS
 .DS_Store
+
+# Klide agent coordination state
+.klide/
