@@ -177,8 +177,25 @@ cmds=(
 _describe 'command' cmds
 COMPLETION
 
-echo "▸ Signing (ad-hoc)…"
-codesign --force --deep --sign - "$APP" 2>/dev/null || true
+# Signing. An ad-hoc signature changes with every build, so macOS treats each build as a
+# new app: the firewall asks about "incoming connections" again and any answer given before
+# is forgotten. Signing with a stable certificate keeps the same identity across builds, so
+# the answer sticks. Use $SIGN_IDENTITY if set, else a local certificate named
+# "Token Usage Island Local" if the keychain has one (see CONTRIBUTING.md), else ad-hoc,
+# so a machine without a certificate (CI, a fresh clone) still builds.
+LOCAL_IDENTITY="Token Usage Island Local"
+SIGN_IDENTITY="${SIGN_IDENTITY:-}"
+if [ -z "$SIGN_IDENTITY" ] && security find-identity -p codesigning 2>/dev/null | grep -q "\"$LOCAL_IDENTITY\""; then
+  SIGN_IDENTITY="$LOCAL_IDENTITY"
+fi
+
+if [ -n "$SIGN_IDENTITY" ] && codesign --force --deep --sign "$SIGN_IDENTITY" "$APP" 2>/dev/null; then
+  echo "▸ Signed with \"$SIGN_IDENTITY\""
+else
+  [ -n "$SIGN_IDENTITY" ] && echo "  ! Could not sign with \"$SIGN_IDENTITY\"; falling back to ad-hoc"
+  echo "▸ Signing (ad-hoc)…"
+  codesign --force --deep --sign - "$APP" 2>/dev/null || true
+fi
 
 echo "✓ Built: $APP ($VERSION)"
 

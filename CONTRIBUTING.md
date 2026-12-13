@@ -24,6 +24,20 @@ Requires macOS 14+ and the Swift toolchain (`xcode-select --install`).
 open "build/Token Usage Island.app"
 ```
 
+### Stop the firewall prompt coming back after every build
+
+By default the app is ad-hoc signed. That signature changes with every build, so if the
+macOS firewall is on, it asks again whether "Token Usage Island" may accept incoming
+connections (the app never needs them, so Deny is fine). To make your answer stick, sign
+with a stable local certificate:
+
+1. Keychain Access → Certificate Assistant → Create a Certificate…
+2. Name: `Token Usage Island Local`, Identity Type: Self-Signed Root, Certificate Type: Code Signing.
+3. Rebuild. `build.sh` picks the certificate up on its own and prints `Signed with "Token Usage Island Local"`.
+
+To use a different identity, such as a Developer ID, set `SIGN_IDENTITY="<name>"`.
+Without a certificate, the build falls back to ad-hoc signing.
+
 ## Testing across MacBooks
 
 The notch is measured live, but you can simulate any model without the hardware:
